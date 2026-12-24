@@ -93,6 +93,7 @@ public class FilterOperationModel : BaseViewModel
             new FileSizeFilter(),
             new HashStringFilter(),
             new FileNameFilter(),
+            new FileExtensionFilter(),
             // 这两个筛选器因其特殊性需最后应用，否则可能得不到预期结果
             new SameDirFilesFilter(),
             new EqualHashByteFilter(),

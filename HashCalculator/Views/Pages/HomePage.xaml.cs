@@ -1,8 +1,13 @@
-﻿using System.IO;
+﻿using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using HashCalculator.ViewModels.Pages;
 using Wpf.Ui.Abstractions.Controls;
 
@@ -20,6 +25,61 @@ public partial class HomePage : Page, INavigableView<HomeViewModel>
         this.ViewModel = viewModel;
         this.DataContext = this.ViewModel;
         this.InitializeComponent();
+        ((INotifyCollectionChanged)this.MainDataGrid.Items).CollectionChanged +=
+            this.MainDataGridItemsCollectionChanged;
+    }
+
+    private void MainDataGridLoadingRow(object sender, DataGridRowEventArgs e)
+    {
+        this.ApplyRowNumber(e.Row);
+    }
+
+    private void MainDataGridSorting(object sender, DataGridSortingEventArgs e)
+    {
+        this.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(this.UpdateRowNumbers));
+    }
+
+    private void MainDataGridItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+    {
+        this.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(this.UpdateRowNumbers));
+    }
+
+    private void ApplyRowNumber(DataGridRow row)
+    {
+        row.Header = row.Item is HashViewModel ? row.GetIndex() + 1 : null;
+    }
+
+    private void UpdateRowNumbers()
+    {
+        if (this.MainDataGrid == null)
+        {
+            return;
+        }
+        foreach (DataGridRow row in FindVisualChildren<DataGridRow>(this.MainDataGrid))
+        {
+            this.ApplyRowNumber(row);
+        }
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        if (parent == null)
+        {
+            yield break;
+        }
+        int childCount = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < childCount; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typedChild)
+            {
+                yield return typedChild;
+            }
+            foreach (T descendant in FindVisualChildren<T>(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private void DataGridHashingFilesDrop(object sender, DragEventArgs e)

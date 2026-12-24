@@ -135,6 +135,19 @@ public class AlgorithmsModel : BaseViewModel
     /// </summary>
     private static readonly AlgoType[] _defaultAlgoOrder = _providedAlgos.Select(
         i => i.AlgoType).ToArray();
+
+    /// <summary>
+    /// 没有勾选任何算法时使用的默认算法（MD5）。
+    /// </summary>
+    public static AlgoInOutModel DefaultAlgo =>
+        ProvidedAlgos.FirstOrDefault(i => i.AlgoType == AlgoType.MD5) ?? ProvidedAlgos[0];
+
+    static AlgorithmsModel()
+    {
+        // 默认勾选 MD5，作为默认算法；已有配置存档时由存档中的 SelectedAlgos 覆盖
+        DefaultAlgo.Selected = true;
+    }
+
     private AlgoGroupModel _selectedAlgoGroup = _groupAll;
 
     public static AlgoGroupModel[] AlgoGroups { get; } = new AlgoGroupModel[]
@@ -283,7 +296,7 @@ public class AlgorithmsModel : BaseViewModel
         // 而查询本身保持惰性返回，调用方取够自己需要的元素就能停下，不必建出全部模型
         if (!ProvidedAlgos.Any(i => i.Selected))
         {
-            return new AlgoInOutModel[] { ProvidedAlgos[0].NewAlgoInOutModel() };
+            return new AlgoInOutModel[] { DefaultAlgo.NewAlgoInOutModel() };
         }
         return ProvidedAlgos.Where(i => i.Selected).Select(i => i.NewAlgoInOutModel());
     }

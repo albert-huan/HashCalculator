@@ -360,13 +360,18 @@
                 ContextMenuOpening="MainDataGridContextMenuOpening"
                 Drop="DataGridHashingFilesDrop"
                 Grid.IsSharedSizeScope="True"
+                HeadersVisibility="All"
                 IsReadOnly="True"
                 ItemsSource="{Binding Source={x:Static others:HashModelStore.HashViewModelsSource}}"
+                LoadingRow="MainDataGridLoadingRow"
                 PreviewKeyDown="DataGridHashingFilesPrevKeyDown"
+                RowHeaderStyle="{StaticResource HomeDataGridRowHeaderStyle}"
+                RowHeaderWidth="40"
                 RowStyle="{StaticResource HomeDataGridRowStyle}"
                 ScrollViewer.CanContentScroll="True"
                 SelectedItem="{Binding SelectedHashVieModel}"
                 SelectionMode="Extended"
+                Sorting="MainDataGridSorting"
                 VirtualizingPanel.IsContainerVirtualizable="True"
                 VirtualizingPanel.IsVirtualizing="True"
                 VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -380,6 +385,17 @@
                             Source="{x:Static local:Settings.Current}" />
                     </MultiBinding>
                 </local:ExecTargetAttach.Monitoring>
+                <DataGrid.RowHeaderTemplate>
+                    <DataTemplate>
+                        <TextBlock
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{Binding}"
+                            TextAlignment="Center" />
+                    </DataTemplate>
+                </DataGrid.RowHeaderTemplate>
                 <DataGrid.ContextMenu>
                     <ContextMenu>
                         <MenuItem
@@ -488,13 +504,21 @@
                             IsEnabled="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type ContextMenu}, AncestorLevel=1}, Path=PlacementTarget.SelectedItems, Converter={StaticResource CopyModelsHashMenuEnabledCvt}}" />
                         <MenuItem Header="复制为 Word 表格">
                             <MenuItem
+                                Command="{Binding CopyHeaderNameHashTableCmd}"
+                                CommandParameter="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type ContextMenu}, AncestorLevel=1}, Path=PlacementTarget.SelectedItems}"
+                                Header="序号 + 文件名 + MD5 校验值（带表头）" />
+                            <MenuItem
                                 Command="{Binding CopyNameHashTableCmd}"
                                 CommandParameter="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type ContextMenu}, AncestorLevel=1}, Path=PlacementTarget.SelectedItems}"
-                                Header="文件名 + 哈希值（发送清单）" />
+                                Header="文件名 + 哈希值" />
                             <MenuItem
-                                Command="{Binding CopyVerifyTableCmd}"
+                                Command="{Binding CopyHashCmpTableCmd}"
                                 CommandParameter="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type ContextMenu}, AncestorLevel=1}, Path=PlacementTarget.SelectedItems}"
-                                Header="文件名 + 哈希值 + 校验值 + 校验结果（校验回执）" />
+                                Header="哈希值 + 校验结果" />
+                            <MenuItem
+                                Command="{Binding CopyNameExpectedHashTableCmd}"
+                                CommandParameter="{Binding RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type ContextMenu}, AncestorLevel=1}, Path=PlacementTarget.SelectedItems}"
+                                Header="文件名 + 校验值 + 哈希值 + 校验结果" />
                         </MenuItem>
                         <Separator />
                         <MenuItem

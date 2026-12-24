@@ -57,7 +57,7 @@ namespace HashCalculator
         public RenameFileCmder(IEnumerable<HashViewModel> models) : base(models)
         {
             this.UserInterface = new RenameFileCmderCtrl(this);
-            this.SelectedAlgorithmType = AlgorithmsModel.ProvidedAlgos[0].AlgoType;
+            this.SelectedAlgorithmType = AlgorithmsModel.DefaultAlgo.AlgoType;
         }
 
         private void RenameFilesAction(object param)

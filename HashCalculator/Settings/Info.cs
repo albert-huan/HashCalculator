@@ -26,6 +26,6 @@ namespace HashCalculator
 
         // 兼容的 Shell 扩展版本上下限，包含下限，但不包含上限
         public static readonly Version LowerLimitOfShellExtVersion = new Version("7.0.0.0");
-        public static readonly Version UpperLimitOfShellExtVersion = new Version("7.1.0.0");
+        public static readonly Version UpperLimitOfShellExtVersion = new Version("7.2.0.0");
     }
 }

@@ -63,7 +63,9 @@ public class HomeViewModel : BaseViewModel
     private RelayCommand copyUnformattedModelsHashCmd;
     private RelayCommand copyUnformattedModelsHashesCmd;
     private RelayCommand copyNameHashTableCmd;
-    private RelayCommand copyVerifyTableCmd;
+    private RelayCommand copyHashCmpTableCmd;
+    private RelayCommand copyNameExpectedHashTableCmd;
+    private RelayCommand copyHeaderNameHashTableCmd;
     private IReadOnlyList<HashViewModel> selectedModelsForTable;
     private RelayCommand displayMainWindowButtonsCmd;
     private RelayCommand openFilterOperationWindowCmd;
@@ -494,11 +496,42 @@ public class HomeViewModel : BaseViewModel
         }
     }
 
+    /// <summary>
+    /// 按主表格当前视图（筛选与排序后）的显示顺序重排所选行；
+    /// 不在当前视图中的行排在最后并保持原选择顺序。
+    /// </summary>
+    private static IEnumerable<HashViewModel> OrderByCurrentViewOrder(IEnumerable<HashViewModel> models)
+    {
+        List<HashViewModel> source = models?.ToList();
+        if (source == null || source.Count == 0)
+        {
+            return Enumerable.Empty<HashViewModel>();
+        }
+        Dictionary<HashViewModel, int> viewOrder = new Dictionary<HashViewModel, int>();
+        int index = 0;
+        foreach (object item in HashModelStore.HashViewModelsView)
+        {
+            if (item is HashViewModel model && viewOrder.TryAdd(model, index))
+            {
+                index++;
+            }
+        }
+        return source
+            .Select((model, originalIndex) => (
+                model,
+                order: viewOrder.TryGetValue(model, out int value) ? value : int.MaxValue,
+                originalIndex))
+            .OrderBy(item => item.order)
+            .ThenBy(item => item.originalIndex)
+            .Select(item => item.model);
+    }
+
     private void CopyFilesNameOrPathAction(object param, bool copyName)
     {
         if (param is IList selectedModels)
         {
-            int count = selectedModels.Count;
+            HashViewModel[] models = OrderByCurrentViewOrder(selectedModels.OfType<HashViewModel>()).ToArray();
+            int count = models.Length;
             if (count == 0)
             {
                 return;
@@ -507,7 +540,7 @@ public class HomeViewModel : BaseViewModel
             StringBuilder stringBuilder = new StringBuilder();
             for (int i = 0; i < count; ++i)
             {
-                HashViewModel model = (HashViewModel)selectedModels[i];
+                HashViewModel model = models[i];
                 if (i != 0)
                 {
                     stringBuilder.AppendLine();
@@ -569,7 +602,7 @@ public class HomeViewModel : BaseViewModel
             StringBuilder stringBuilder = new StringBuilder();
             string format = Settings.Current.GenerateTextInFormat ?
                 Settings.Current.FormatForGenerateText : null;
-            foreach (HashViewModel model in selectedModels)
+            foreach (HashViewModel model in OrderByCurrentViewOrder(selectedModels.Cast<HashViewModel>()))
             {
                 if (model.GenerateTextInFormat(format, outputType, copyAll, endLine: true, seeExport: false,
                     Settings.Current.CaseOfCopiedAlgNameFollowsOutputType) is string text)
@@ -613,7 +646,7 @@ public class HomeViewModel : BaseViewModel
         if (param is IList selectedModels && selectedModels.AnyItem())
         {
             StringBuilder stringBuilder = new StringBuilder();
-            foreach (HashViewModel model in selectedModels)
+            foreach (HashViewModel model in OrderByCurrentViewOrder(selectedModels.Cast<HashViewModel>()))
             {
                 if (model.GenerateTextInFormat(null, outputType, copyAll, endLine: true, seeExport: false,
                     casedName: false) is string text)
@@ -652,12 +685,56 @@ public class HomeViewModel : BaseViewModel
         }
     }
 
+    private enum WordTableKind
+    {
+        NameHash,
+        HashCmp,
+        NameExpectedHashCmp,
+        HeaderNameHash,
+    }
+
+    private static readonly string[] HeaderNameHashTable = new[]
+    {
+        "序号",
+        "文件名称",
+        "MD5校验值\n（发送方）",
+        "MD5校验值\n（接收方重算）",
+        "校验结果\n（一致/不一致）",
+    };
+
     /// <summary>
-    /// 复制可直接粘贴成 Word 表格的清单：发送方只要文件名与哈希值，接收方额外带上
-    /// 校验值与校验结果。表格不带算法列，固定只取各行当前显示的算法。<br/>
+    /// 带表头表格的 HTML 列宽百分比：按参考截图实测列宽比例（约 51:122:248:261:160）取整，
+    /// 供不取 RTF 的富文本编辑器使用。
+    /// </summary>
+    private static readonly string[] HeaderNameHashTableWidths = new[]
+    {
+        "6%",
+        "15%",
+        "29%",
+        "31%",
+        "19%",
+    };
+
+    /// <summary>
+    /// 带表头表格的 RTF 列宽（twips）：按同一比例分配，合计 8306 twips ≈ 14.64cm，
+    /// 即 A4 纵向、左右 3.18cm 页边距下的正文宽度。Word 粘贴时按此固定列宽，不会退化为"根据内容自动调整"。
+    /// </summary>
+    private static readonly int[] HeaderNameHashTableWidthsTwips = new[]
+    {
+        509,
+        1201,
+        2443,
+        2575,
+        1578,
+    };
+
+    /// <summary>
+    /// 复制可直接粘贴成 Word 表格的清单，不带算法列，固定只取各行当前显示的算法：
+    /// 文件名 + 哈希值 / 哈希值 + 校验结果 / 文件名 + 校验值 + 哈希值 + 校验结果（均无表头），
+    /// 以及带表头的 序号 + 文件名 + MD5 校验值（后两列留空待接收方填写）。<br/>
     /// 未选中任何行时按表格当前视图的全部行复制（跟随筛选与排序结果）。
     /// </summary>
-    private void CopyWordTableAction(object param, bool forReceiver)
+    private void CopyWordTableAction(object param, WordTableKind kind)
     {
         IEnumerable<HashViewModel> models;
         bool selectedUsed;
@@ -677,41 +754,72 @@ public class HomeViewModel : BaseViewModel
             models = HashModelStore.HashViewModelsView.Cast<HashViewModel>();
             selectedUsed = false;
         }
-        string[] headers = forReceiver ?
-            new[] { "文件名", "哈希值", "校验值", "校验结果" } :
-            new[] { "文件名", "哈希值" };
+        HashViewModel[] orderedModels = OrderByCurrentViewOrder(models).ToArray();
         List<string[]> rows = new List<string[]>();
-        foreach (HashViewModel model in models)
+        foreach (HashViewModel model in orderedModels)
         {
             // 与界面【哈希值】列同源：按行自己的输出方式格式化，未算出结果时为 null
             string hash = model.CurrentHashString;
-            if (!forReceiver && string.IsNullOrEmpty(hash))
+            if ((kind == WordTableKind.NameHash || kind == WordTableKind.HeaderNameHash) &&
+                string.IsNullOrEmpty(hash))
             {
-                // 发送清单只放已经算出的结果，避免把空哈希值发给对方
+                // 文件名 + 哈希值清单只放已经算出的结果，避免把空哈希值发给对方
                 continue;
             }
             string fileName = model.Information.Name;
-            if (!forReceiver)
-            {
-                rows.Add(new[] { fileName, hash });
-                continue;
-            }
+            string displayHash = string.IsNullOrEmpty(hash) ? "—" : hash;
             AlgoInOutModel current = model.CurrentInOutModel;
-            rows.Add(new[]
+            string cmpText = AlgoInOutModel.CmpResultToExportText(
+                current?.HashCmpResult ?? CmpRes.NoResult);
+            switch (kind)
             {
-                fileName,
-                string.IsNullOrEmpty(hash) ? "—" : hash,
-                string.IsNullOrWhiteSpace(current?.ExpectedHashString) ? "—" : current.ExpectedHashString,
-                AlgoInOutModel.CmpResultToExportText(current?.HashCmpResult ?? CmpRes.NoResult),
-            });
+                case WordTableKind.NameHash:
+                    rows.Add(new[] { fileName, displayHash });
+                    break;
+                case WordTableKind.HeaderNameHash:
+                    rows.Add(new[]
+                    {
+                        model.SerialNumber.ToString(),
+                        fileName,
+                        displayHash,
+                        string.Empty,
+                        string.Empty,
+                    });
+                    break;
+                case WordTableKind.HashCmp:
+                    rows.Add(new[] { displayHash, cmpText });
+                    break;
+                case WordTableKind.NameExpectedHashCmp:
+                    rows.Add(new[]
+                    {
+                        fileName,
+                        string.IsNullOrWhiteSpace(current?.ExpectedHashString) ?
+                            "—" : current.ExpectedHashString,
+                        displayHash,
+                        cmpText,
+                    });
+                    break;
+            }
         }
         if (rows.Count == 0)
         {
             NotificationSender.SnackbarWarning("没有可复制的哈希结果。");
             return;
         }
-        WordTableClipboard.Build(headers, rows, out string plainText, out string html);
-        if (!CommonUtils.ClipboardSetTable(plainText, html, out bool richTableCopied))
+        bool withHeader = kind == WordTableKind.HeaderNameHash;
+        WordTableClipboard.Build(withHeader ? HeaderNameHashTable : null,
+            rows, out string plainText, out string html,
+            withHeader ? HeaderNameHashTableWidths : null);
+        string rtf = withHeader ?
+            WordTableClipboard.BuildRtf(HeaderNameHashTable, rows, HeaderNameHashTableWidthsTwips) :
+            null;
+        // Word 粘贴时优先取 HTML，而 HTML 里的列宽 Word 并不采纳，表格会退化成"根据内容自动调整"；
+        // 改为只提供 RTF（\cellx 固定列宽），HTML 仅在 RTF 生成失败时兜底
+        if (rtf != null)
+        {
+            html = null;
+        }
+        if (!CommonUtils.ClipboardSetTable(plainText, html, out bool richTableCopied, rtf))
         {
             // 失败原因已由剪贴板底层提示
             return;
@@ -731,25 +839,47 @@ public class HomeViewModel : BaseViewModel
         set => this.selectedModelsForTable = value;
     }
 
-    /// <summary>发送方：复制文件名 + 哈希值表格。</summary>
+    /// <summary>复制 文件名 + 哈希值 表格（无表头）。</summary>
     public ICommand CopyNameHashTableCmd
     {
         get
         {
             this.copyNameHashTableCmd ??= new RelayCommand(
-                param => this.CopyWordTableAction(param, forReceiver: false));
+                param => this.CopyWordTableAction(param, WordTableKind.NameHash));
             return this.copyNameHashTableCmd;
         }
     }
 
-    /// <summary>接收方：复制文件名 + 哈希值 + 校验值 + 校验结果表格。</summary>
-    public ICommand CopyVerifyTableCmd
+    /// <summary>复制 哈希值 + 校验结果 表格（无表头）。</summary>
+    public ICommand CopyHashCmpTableCmd
     {
         get
         {
-            this.copyVerifyTableCmd ??= new RelayCommand(
-                param => this.CopyWordTableAction(param, forReceiver: true));
-            return this.copyVerifyTableCmd;
+            this.copyHashCmpTableCmd ??= new RelayCommand(
+                param => this.CopyWordTableAction(param, WordTableKind.HashCmp));
+            return this.copyHashCmpTableCmd;
+        }
+    }
+
+    /// <summary>复制 文件名 + 校验值 + 哈希值 + 校验结果 表格（无表头）。</summary>
+    public ICommand CopyNameExpectedHashTableCmd
+    {
+        get
+        {
+            this.copyNameExpectedHashTableCmd ??= new RelayCommand(
+                param => this.CopyWordTableAction(param, WordTableKind.NameExpectedHashCmp));
+            return this.copyNameExpectedHashTableCmd;
+        }
+    }
+
+    /// <summary>复制带表头的 序号 + 文件名 + MD5 校验值 表格。</summary>
+    public ICommand CopyHeaderNameHashTableCmd
+    {
+        get
+        {
+            this.copyHeaderNameHashTableCmd ??= new RelayCommand(
+                param => this.CopyWordTableAction(param, WordTableKind.HeaderNameHash));
+            return this.copyHeaderNameHashTableCmd;
         }
     }
 

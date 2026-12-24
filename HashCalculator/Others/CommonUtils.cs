@@ -583,12 +583,13 @@ internal static class CommonUtils
     }
 
     /// <summary>
-    /// 把同一份表格同时以 Unicode 文本（TSV）和 HTML 表格写入剪贴板：Word 等富文本编辑器
-    /// 优先取 HTML 格式，直接得到可编辑的表格；记事本、微信等只认文本的程序取 TSV。<br/>
-    /// 两种格式必须在一次 OpenClipboard 会话内写入；HTML 写入失败不算整体失败，
+    /// 把同一份表格同时以 Unicode 文本（TSV）、HTML 表格和可选的 RTF 表格写入剪贴板：
+    /// Word 优先取 RTF（列宽按 \cellx 固定），其次 HTML；记事本、微信等只认文本的程序取 TSV。<br/>
+    /// 各种格式必须在一次 OpenClipboard 会话内写入；富文本写入失败不算整体失败，
     /// 纯文本仍在剪贴板上，richTableCopied 返回 false 供调用方提示降级。
     /// </summary>
-    public static bool ClipboardSetTable(string text, string html, out bool richTableCopied)
+    public static bool ClipboardSetTable(string text, string html, out bool richTableCopied,
+        string rtf = null)
     {
         richTableCopied = false;
         string reasonForFailure = string.IsNullOrEmpty(text) ? "要复制的内容为空。" : null;
@@ -600,6 +601,7 @@ internal static class CommonUtils
             {
                 IntPtr hText = IntPtr.Zero;
                 IntPtr hHtml = IntPtr.Zero;
+                IntPtr hRtf = IntPtr.Zero;
                 try
                 {
                     try
@@ -625,7 +627,9 @@ internal static class CommonUtils
                             {
                                 // 成功后内存所有权归系统，不能再由本程序释放
                                 hText = IntPtr.Zero;
-                                richTableCopied = TrySetHtmlFormat(html, ref hHtml);
+                                bool htmlCopied = TrySetHtmlFormat(html, ref hHtml);
+                                bool rtfCopied = TrySetRtfFormat(rtf, ref hRtf);
+                                richTableCopied = htmlCopied || rtfCopied;
                             }
                         }
                     }
@@ -641,6 +645,10 @@ internal static class CommonUtils
                     {
                         Marshal.FreeHGlobal(hHtml);
                     }
+                    if (hRtf != IntPtr.Zero)
+                    {
+                        Marshal.FreeHGlobal(hRtf);
+                    }
                 }
             }
         }
@@ -649,6 +657,38 @@ internal static class CommonUtils
             NotificationSender.ShowMessageBox(null, "复制失败", reasonForFailure);
         }
         return reasonForFailure == null;
+    }
+
+    private static bool TrySetRtfFormat(string rtf, ref IntPtr hRtf)
+    {
+        if (string.IsNullOrEmpty(rtf))
+        {
+            return false;
+        }
+        try
+        {
+            uint format = USER32.RegisterClipboardFormatW("Rich Text Format");
+            if (format == 0)
+            {
+                return false;
+            }
+            // RTF 剪贴板数据是 ANSI 字节流并以 NUL 结尾；生成方已把非 ASCII 字符转成 \uN? 转义
+            byte[] bytes = Encoding.ASCII.GetBytes(rtf + "\0");
+            hRtf = Marshal.AllocHGlobal(bytes.Length);
+            Marshal.Copy(bytes, 0, hRtf, bytes.Length);
+            if (USER32.SetClipboardData(format, hRtf) != hRtf)
+            {
+                return false;
+            }
+            // 成功后内存所有权归系统，不能再由本程序释放
+            hRtf = IntPtr.Zero;
+            return true;
+        }
+        catch (Exception)
+        {
+            // RTF 格式只是增强，失败时保留已写入的其他格式
+            return false;
+        }
     }
 
     private static bool TrySetHtmlFormat(string html, ref IntPtr hHtml)
